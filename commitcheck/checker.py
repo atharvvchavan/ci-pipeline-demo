@@ -5,8 +5,6 @@ Pure functions with no Flask inside. That keeps them quick to test and easy to e
 
 from __future__ import annotations
 
-import os
-
 import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -111,7 +109,7 @@ def check(message: str, config: Config | None = None) -> Result:
             _rule(
                 "length",
                 f"First line is at most {cfg.max_length} characters",
-                len(header) < cfg.max_length,
+                len(header) <= cfg.max_length,
                 f"The first line is {len(header)} characters. The limit is {cfg.max_length}.",
             ),
             _rule(
