@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ app_name }}</title>
+  <style>
+    :root { --bg:#f6f5f4; --card:#fff; --text:#1c1917; --muted:#78716c; --line:#e7e5e4;
+            --ok:#15803d; --okbg:#dcfce7; --bad:#b91c1c; --badbg:#fee2e2; --accent:#4f46e5; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#121110; --card:#1c1a19; --text:#f5f5f4; --muted:#a8a29e; --line:#2e2b29;
+              --ok:#4ade80; --okbg:#14301f; --bad:#f87171; --badbg:#3b1717; --accent:#818cf8; }
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); line-height:1.5;
+           font-family:system-ui,"Segoe UI",Roboto,sans-serif; }
+    main { max-width:720px; margin:0 auto; padding:48px 20px 64px; }
+    h1 { margin:0; font-size:2rem; letter-spacing:-0.02em; }
+    .sub { margin:4px 0 24px; color:var(--muted); }
+    .tabs { display:flex; gap:6px; margin-bottom:16px; }
+    .tab { padding:8px 16px; border:1px solid var(--line); border-radius:999px; background:transparent;
+           color:var(--muted); font:inherit; cursor:pointer; }
+    .tab.active { background:var(--text); color:var(--bg); border-color:var(--text); }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; }
+    textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:12px;
+               background:var(--bg); color:var(--text); font:0.95rem ui-monospace,Consolas,monospace; resize:vertical; }
+    textarea:focus { outline:2px solid var(--accent); outline-offset:1px; }
+    .chips { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 0; }
+    .chip { padding:4px 10px; border:1px solid var(--line); border-radius:999px; background:transparent;
+            color:var(--muted); font:0.8rem ui-monospace,Consolas,monospace; cursor:pointer; }
+    .chip:hover { border-color:var(--accent); color:var(--text); }
+    .go { margin-top:12px; padding:9px 18px; border:none; border-radius:10px; background:var(--accent);
+          color:#fff; font:inherit; cursor:pointer; }
+    .result { display:flex; gap:20px; align-items:flex-start; margin-top:20px; }
+    .ring { flex:none; width:96px; height:96px; border-radius:50%; display:grid; place-items:center;
+            background:conic-gradient(var(--c,var(--accent)) calc(var(--p,0) * 1%), var(--line) 0); }
+    .ring span { width:76px; height:76px; border-radius:50%; background:var(--card); display:grid;
+                 place-items:center; font-weight:700; font-size:1.4rem; }
+    .rules { list-style:none; margin:0; padding:0; flex:1; }
+    .rules li { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); }
+    .rules li:last-child { border-bottom:none; }
+    .icon { flex:none; width:22px; height:22px; border-radius:50%; display:grid; place-items:center;
+            font-size:0.8rem; font-weight:700; }
+    .pass .icon { background:var(--okbg); color:var(--ok); }
+    .fail .icon { background:var(--badbg); color:var(--bad); }
+    .hint { display:block; color:var(--muted); font-size:0.85rem; }
+    .bar { height:10px; border-radius:999px; background:var(--badbg); overflow:hidden; margin:12px 0 4px; }
+    .bar div { height:100%; background:var(--ok); width:0; transition:width .3s; }
+    .row { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:0.9rem; }
+    .pill { flex:none; padding:0 8px; border-radius:999px; font-size:0.75rem; font-weight:600; height:22px; line-height:22px; }
+    .pass .pill { background:var(--okbg); color:var(--ok); }
+    .fail .pill { background:var(--badbg); color:var(--bad); }
+    code { font-family:ui-monospace,Consolas,monospace; }
+    .hidden { display:none; }
+    footer { margin-top:32px; color:var(--muted); font-size:0.8rem; text-align:center; }
+    @media (max-width:520px) { .result { flex-direction:column; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>{{ app_name }}</h1>
+  <p class="sub">Check commit messages against Conventional Commits. First-line limit: {{ max_len }} characters.</p>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="single" type="button">One message</button>
+    <button class="tab" data-tab="batch" type="button">Many messages</button>
+  </div>
+
+  <section id="single" class="card">
+    <textarea id="msg" rows="4" placeholder="feat(api): add login endpoint"></textarea>
+    <div class="chips" id="examples">
+      <button class="chip" type="button">feat(api): add login endpoint</button>
+      <button class="chip" type="button">Fixed stuff.</button>
+      <button class="chip" type="button">fix: Handle empty input.</button>
+    </div>
+    <div class="result hidden" id="single-result">
+      <div class="ring" id="ring"><span id="score">0</span></div>
+      <ul class="rules" id="rules"></ul>
+    </div>
+  </section>
+
+  <section id="batch" class="card hidden">
+    <textarea id="many" rows="8" placeholder="Paste a git log, one message per line. Run: git log --oneline"></textarea>
+    <button class="go" id="go" type="button">Check all</button>
+    <div id="batch-result" class="hidden">
+      <div class="bar"><div id="bar"></div></div>
+      <p class="sub" id="summary"></p>
+      <div id="rows"></div>
+    </div>
+  </section>
+
+  <footer>Settings come from environment variables. See <code>/config</code> and <code>/health</code>.</footer>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  async function post(url, body) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return response.json();
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
+      $("single").classList.toggle("hidden", tab.dataset.tab !== "single");
+      $("batch").classList.toggle("hidden", tab.dataset.tab !== "batch");
+    });
+  });
+
+  function showSingle(data) {
+    $("single-result").classList.remove("hidden");
+    $("score").textContent = data.score;
+    $("ring").style.setProperty("--p", data.score);
+    $("ring").style.setProperty("--c", data.valid ? "var(--ok)" : "var(--bad)");
+    const list = $("rules");
+    list.replaceChildren();
+    data.rules.forEach((rule) => {
+      const li = el("li", rule.passed ? "pass" : "fail");
+      li.appendChild(el("span", "icon", rule.passed ? "\u2713" : "\u2717"));
+      const text = el("div", "", rule.label);
+      if (!rule.passed) text.appendChild(el("span", "hint", rule.hint));
+      li.appendChild(text);
+      list.appendChild(li);
+    });
+  }
+
+  let timer;
+  $("msg").addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const text = $("msg").value;
+      if (!text.trim()) { $("single-result").classList.add("hidden"); return; }
+      showSingle(await post("/api/check", { message: text }));
+    }, 250);
+  });
+
+  $("examples").addEventListener("click", (event) => {
+    if (event.target.classList.contains("chip")) {
+      $("msg").value = event.target.textContent;
+      $("msg").dispatchEvent(new Event("input"));
+    }
+  });
+
+  $("go").addEventListener("click", async () => {
+    const data = await post("/api/batch", { messages: $("many").value });
+    if (data.error) { alert(data.error); return; }
+    $("batch-result").classList.remove("hidden");
+    $("bar").style.width = data.rate + "%";
+    $("summary").textContent = data.passed + " of " + data.total + " messages pass (" + data.rate + "%)";
+    const rows = $("rows");
+    rows.replaceChildren();
+    data.items.forEach((item) => {
+      const row = el("div", "row " + (item.valid ? "pass" : "fail"));
+      row.appendChild(el("span", "pill", item.valid ? "pass" : "fail"));
+      const text = el("div", "", item.message);
+      const first = item.rules.find((r) => !r.passed);
+      if (first) text.appendChild(el("span", "hint", first.hint));
+      row.appendChild(text);
+      rows.appendChild(row);
+    });
+  });
+</script>
+</body>
+</html>
