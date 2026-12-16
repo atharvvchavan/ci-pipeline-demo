@@ -1,15 +1,18 @@
-name: CI
+name: CI/CD
 
 on:
-  push:            # every push, on every branch
-  pull_request:    # and every pull request
+  push:            
+  pull_request:    
 
-concurrency:       # a newer push cancels the older run of the same branch
+concurrency:       
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
   lint:
@@ -95,3 +98,156 @@ jobs:
 
       - name: Scan our packages for known holes (pip-audit)
         run: pip-audit -r requirements.txt
+
+  # ---- Build ONCE. Everything after this point only moves this exact image. ----
+  build:
+    name: Build image (once)
+    needs: [lint, test, security]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.ref.outputs.image }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the registry
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Record the exact artefact (its digest)
+        id: ref
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          echo "image=${IMAGE}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Image built once"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Commit | \`${GITHUB_SHA::7}\` |"
+            echo "| Digest | \`${DIGEST}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---- Stage 1: staging (no build step here, on purpose) ----
+  deploy-staging:
+    name: Deploy to staging
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: [self-hosted, deploy]
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_REF: ${{ needs.build.outputs.image }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Log in to the registry
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Deploy
+        run: bash deploy/deploy.sh staging "$IMAGE_REF"
+
+      - name: Smoke test staging
+        run: bash deploy/smoke.sh http://localhost:8001 "$GITHUB_SHA"
+
+      - name: Log out of the registry
+        if: always()
+        run: docker logout ghcr.io
+
+      - name: Show what was deployed
+        run: |
+          {
+            echo "### Staging deployed"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF}\` |"
+            echo "| Image ID | \`$(docker inspect -f '{{.Image}}' commit-check-staging)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---- Stage 2: production (promotes the SAME image) ----
+  deploy-production:
+    name: Deploy to production
+    needs: [build, deploy-staging]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: [self-hosted, deploy]
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_REF: ${{ needs.build.outputs.image }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Log in to the registry
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Deploy
+        run: bash deploy/deploy.sh production "$IMAGE_REF"
+
+      - name: Log out of the registry
+        if: always()
+        run: docker logout ghcr.io
+
+      - name: Smoke test production
+        id: smoke
+        run: bash deploy/smoke.sh http://localhost:8000 "$GITHUB_SHA"
+
+      - name: Roll back automatically if the smoke test failed
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: bash deploy/rollback.sh production
+
+      - name: Prove it is the same artefact as staging
+        run: |
+          staging="$(docker inspect -f '{{.Image}}' commit-check-staging)"
+          production="$(docker inspect -f '{{.Image}}' commit-check-production)"
+          echo "staging    : $staging"
+          echo "production : $production"
+          if [[ "$staging" != "$production" ]]; then
+            echo "Different images. Something was rebuilt."
+            exit 1
+          fi
+          {
+            echo "### Production deployed"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF}\` |"
+            echo "| Staging image ID | \`${staging}\` |"
+            echo "| Production image ID | \`${production}\` |"
+            echo "| Same artefact? | yes |"
+          } >> "$GITHUB_STEP_SUMMARY"

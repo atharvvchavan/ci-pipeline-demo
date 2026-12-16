@@ -6,4 +6,6 @@ coverage.xml
 htmlcov/
 .pytest_cache/
 .mypy_cache/
-.ruff_cache/
+.ruff_cache/actions-runner/
+actions-runner/
+deploy/

@@ -35,6 +35,7 @@ def config_from_env(env: Mapping[str, str] | None = None) -> Config:
 def create_app(config: Config | None = None) -> Flask:
     cfg = config or config_from_env()
     app_name = os.environ.get("APP_NAME", "Commit Check")
+    commit = os.environ.get("GIT_SHA", "dev")
     app = Flask(__name__)
 
     def read_text(key: str) -> tuple[str, str | None]:
@@ -48,7 +49,9 @@ def create_app(config: Config | None = None) -> Flask:
 
     @app.get("/")
     def index() -> str:
-        return render_template("index.html", app_name=app_name, max_len=cfg.max_length)
+        return render_template(
+            "index.html", app_name=app_name, max_len=cfg.max_length, commit=commit[:7]
+        )
 
     @app.post("/api/check")
     def api_check() -> ResponseReturnValue:
@@ -75,6 +78,6 @@ def create_app(config: Config | None = None) -> Flask:
 
     @app.get("/health")
     def health() -> ResponseReturnValue:
-        return jsonify(status="ok", version=__version__)
+        return jsonify(status="ok", version=__version__, commit=commit)
 
     return app

@@ -1,0 +1,43 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment to roll back
+        type: choice
+        options: [production, staging]
+        default: production
+      image:
+        description: Optional. A full image to deploy instead of the previous one. Leave empty for the previous release.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    name: Roll back ${{ inputs.environment }}
+    runs-on: [self-hosted, deploy]
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      TARGET_ENV: ${{ inputs.environment }}
+      TARGET_IMAGE: ${{ inputs.image }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Roll back
+        run: |
+          if [[ -z "$TARGET_IMAGE" ]]; then
+            bash deploy/rollback.sh "$TARGET_ENV"
+          else
+            DEPLOY_ACTION=rollback bash deploy/deploy.sh "$TARGET_ENV" "$TARGET_IMAGE"
+          fi
+
+      - name: Show the result
+        run: bash deploy/status.sh

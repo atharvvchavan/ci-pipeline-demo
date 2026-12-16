@@ -83,3 +83,15 @@ def test_config_from_env_rejects_text():
 def test_config_from_env_rejects_tiny_numbers():
     with pytest.raises(ValueError, match="at least 10"):
         config_from_env({"MAX_HEADER_LENGTH": "3"})
+
+
+def test_health_reports_the_build_commit(monkeypatch):
+    monkeypatch.setenv("GIT_SHA", "abc1234def5678")
+    data = create_app(Config()).test_client().get("/health").get_json()
+    assert data["commit"] == "abc1234def5678"
+
+
+def test_home_page_shows_the_short_commit(monkeypatch):
+    monkeypatch.setenv("GIT_SHA", "abc1234def5678")
+    page = create_app(Config()).test_client().get("/").data
+    assert b"abc1234" in page
