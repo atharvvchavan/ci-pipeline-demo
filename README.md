@@ -160,3 +160,22 @@ Open http://localhost:8000.
 Built for **Task 02: Build a CI pipeline** · Level 2 of 4
 
 </div>
+
+## 🚀 Deployment and rollback
+
+```mermaid
+flowchart LR
+  A([Push to main]) --> B[Lint + Test + Security]
+  B --> C[Build image ONCE]
+  C -->|same digest| D[Staging + smoke test]
+  D -->|same digest| E[Production + smoke test]
+  E -->|smoke fails| F([Automatic rollback])
+```
+
+| Requirement | How it is met |
+|---|---|
+| Deploy from `main` | Deploy jobs only run on a push to `main`. The `production` environment only accepts `main` |
+| One artefact, promoted | One `build` job pushes the image. Staging and production get its **digest**. The pipeline compares image IDs to prove nothing was rebuilt |
+| Tested rollback | See [docs/ROLLBACK.md](docs/ROLLBACK.md): a button, a VM script and an automatic rollback, all drilled |
+
+**Decisions:** self-hosted runner because the VM is behind NAT, deploy by digest not by tag so a release can't change underneath me, previous image kept on disk so rollback is instant, `git revert` after a rollback so main matches production.
