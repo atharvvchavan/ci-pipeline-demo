@@ -7,5 +7,6 @@ htmlcov/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/actions-runner/
-actions-runner/
 deploy/
+actions-runner/
+actions-runner-deploy/
