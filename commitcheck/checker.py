@@ -56,7 +56,7 @@ class Result:
     def score(self) -> int:
         if not self.rules:
             return 0
-        return round(100 * sum(rule.passed for rule in self.rules) / (len(self.rules) + 1))
+        return round(100 * sum(rule.passed for rule in self.rules) / len(self.rules))
 
     def to_dict(self) -> dict[str, Any]:
         return {
